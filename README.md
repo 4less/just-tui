@@ -68,6 +68,12 @@ where it is, `Backspace` and `Del` delete around it, `Ctrl-w` takes a word and `
 row. A long value scrolls to keep the caret in view. Typing a variable's value (`V`, then
 `e`) works the same way.
 
+A default that names a variable shows its value (`default vcf = data/host_vcf`), and fills in
+for a row left empty before a filled one. Rows are remembered by parameter name, so
+reordering a recipe's parameters keeps each value in its row. A parameter whose body strips
+its own name (`trim_start_match(VCF, "VCF=")`) is passed as `VCF=value`, which the Slurm
+form's `args` keeps too and reads back by name.
+
 `Ctrl-o` on a row picks a path in the directory explorer instead of typing it. The explorer
 starts on the file the row names, read from the directory the recipe runs in (its module's
 directory, or its `working-directory`), and the chosen path is written relative to that

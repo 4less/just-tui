@@ -16,6 +16,34 @@ use serde_json::Value;
 impl App {
     /// The overrides kept for a source: the global memory's for the global
     /// justfile, the project's otherwise.
+    /// Look up the variables that `namepath`'s parameter defaults name:
+    /// an override if one is set, else the value the module assigns, when
+    /// that is a plain string.
+    pub(super) fn resolve_param_defaults(
+        &self,
+        form: &mut crate::params::ParamForm,
+        namepath: &str,
+    ) {
+        let root = self.selected().map_or(0, |node| node.root_index);
+        let Some(source) = self.sources.get(root) else {
+            return;
+        };
+        let module = namepath.rsplit_once("::").map_or("", |(module, _)| module);
+        let Some(file) = module_file(&source.justfile, module) else {
+            return;
+        };
+        let overrides = self.overrides_for(source);
+        form.resolve_variables(|name| {
+            if let Some(value) = overrides.get(&join(module, name)) {
+                return Some(value.to_owned());
+            }
+            match &file.assignments.get(name)?.value {
+                Value::String(value) => Some(value.clone()),
+                _ => None,
+            }
+        });
+    }
+
     pub fn overrides_for(&self, source: &Loaded) -> &Overrides {
         match self.global_home(source) {
             Some(_) => &self.global_overrides,

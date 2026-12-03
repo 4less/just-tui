@@ -26,6 +26,14 @@ pub struct Param {
     pub default: Option<String>,
     /// The default as written in the justfile, for display.
     pub default_text: Option<String>,
+    /// The body strips a `NAME=` prefix off the value
+    /// (`trim_start_match(NAME, "NAME=")`), so it is passed as `NAME=value`:
+    /// readable on the command line, and found again by name when the
+    /// parameters are reordered.
+    pub labelled: bool,
+    /// A default that is a variable of the recipe's module, by name: its
+    /// value is looked up once the form knows the module.
+    pub variable: Option<String>,
 }
 
 impl Param {
@@ -43,7 +51,21 @@ impl Param {
                 .as_ref()
                 .and_then(|d| d.as_str().map(str::to_owned)),
             default_text: parameter.default_text(),
+            labelled: false,
+            variable: match parameter.default.as_ref() {
+                Some(serde_json::Value::Array(parts))
+                    if parts.len() == 2 && parts[0] == "variable" =>
+                {
+                    parts[1].as_str().map(str::to_owned)
+                }
+                _ => None,
+            },
         }
+    }
+
+    /// `NAME=`, the prefix a labelled value is passed with.
+    fn label(&self) -> String {
+        format!("{}=", self.name)
     }
 
     pub fn sigil(&self) -> &'static str {
@@ -90,7 +112,23 @@ pub struct ParamForm {
 
 impl ParamForm {
     pub fn from_recipe(recipe: &Recipe) -> Self {
-        let params: Vec<Param> = recipe.parameters.iter().map(Param::from).collect();
+        let body = serde_json::to_string(&recipe.body).unwrap_or_default();
+        let params: Vec<Param> = recipe
+            .parameters
+            .iter()
+            .map(|parameter| {
+                let mut param = Param::from(parameter);
+                let strip = serde_json::json!([
+                    "call",
+                    "trim_start_match",
+                    ["variable", param.name],
+                    param.label()
+                ]);
+                param.labelled =
+                    param.kind == ParamKind::Single && body.contains(&strip.to_string());
+                param
+            })
+            .collect();
         Self {
             values: vec![String::new(); params.len()],
             params,
@@ -114,14 +152,34 @@ impl ParamForm {
         for value in &mut self.values {
             value.clear();
         }
-        let mut rest = args.iter();
-        for (param, value) in self.params.iter().zip(&mut self.values) {
+        // `NAME=value` goes to the labelled row of that name, wherever it
+        // stood; everything else fills the remaining rows in order.
+        let mut filled = vec![false; self.params.len()];
+        let mut rest = Vec::new();
+        for arg in args {
+            let row = self
+                .params
+                .iter()
+                .position(|param| param.labelled && arg.starts_with(&param.label()));
+            match row {
+                Some(row) if !filled[row] => {
+                    self.values[row] = arg[self.params[row].label().len()..].to_owned();
+                    filled[row] = true;
+                }
+                _ => rest.push(arg),
+            }
+        }
+        let mut rest = rest.into_iter();
+        for (index, param) in self.params.iter().enumerate() {
+            if filled[index] {
+                continue;
+            }
             if param.is_variadic() {
-                *value = rest.map(|s| quote(s)).collect::<Vec<_>>().join(" ");
+                self.values[index] = rest.map(|s| quote(s)).collect::<Vec<_>>().join(" ");
                 break;
             }
             if let Some(arg) = rest.next() {
-                *value = arg.clone();
+                self.values[index] = arg.clone();
             }
         }
         self.caret_end();
@@ -262,14 +320,20 @@ impl ParamForm {
                 continue;
             }
             if !value.is_empty() {
-                out.push(value.to_owned());
+                out.push(match param.labelled {
+                    true => format!("{}{value}", param.label()),
+                    false => value.to_owned(),
+                });
                 continue;
             }
             // Empty: just applies the default itself, unless a later row is
             // filled, in which case this position has to be occupied.
             let needed = last_filled.is_some_and(|last| index < last);
             match (&param.default, &param.default_text) {
-                (Some(default), _) if needed => out.push(default.clone()),
+                (Some(default), _) if needed => out.push(match param.labelled {
+                    true => format!("{}{default}", param.label()),
+                    false => default.clone(),
+                }),
                 (Some(_), _) => {}
                 (None, Some(_)) if needed && strict => {
                     return Err(format!(
@@ -381,7 +445,20 @@ pub const RUN_ARGS_NAME: &str = ".just-tui-run-args";
 #[derive(Debug, Default)]
 pub struct RunArgs {
     path: std::path::PathBuf,
-    values: std::collections::BTreeMap<String, Vec<String>>,
+    values: std::collections::BTreeMap<String, Kept>,
+}
+
+/// One recipe's rows. Older files kept the values alone, in order; they
+/// are now kept with the parameter names, so a reordered signature still
+/// gets each value in its own row.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+enum Kept {
+    Named {
+        names: Vec<String>,
+        rows: Vec<String>,
+    },
+    Rows(Vec<String>),
 }
 
 impl RunArgs {
@@ -394,25 +471,70 @@ impl RunArgs {
         Self { path, values }
     }
 
-    /// The rows as they were left, or nothing for a recipe never run here.
-    pub fn get(&self, key: &str) -> Option<&[String]> {
-        self.values.get(key).map(Vec::as_slice)
+    /// The rows as they were left, and the parameters they were for when
+    /// that is known, or nothing for a recipe never run here.
+    pub fn get(&self, key: &str) -> Option<(Option<&[String]>, &[String])> {
+        self.values.get(key).map(|kept| match kept {
+            Kept::Named { names, rows } => (Some(names.as_slice()), rows.as_slice()),
+            Kept::Rows(rows) => (None, rows.as_slice()),
+        })
     }
 
-    pub fn remember(&mut self, key: &str, values: &[String]) -> std::io::Result<()> {
-        self.values.insert(key.to_owned(), values.to_vec());
+    pub fn remember(
+        &mut self,
+        key: &str,
+        names: &[String],
+        rows: &[String],
+    ) -> std::io::Result<()> {
+        self.values.insert(
+            key.to_owned(),
+            Kept::Named {
+                names: names.to_vec(),
+                rows: rows.to_vec(),
+            },
+        );
         let text = serde_json::to_string_pretty(&self.values).unwrap_or_default();
         crate::world::write(&self.path, &text)
     }
 }
 
 impl ParamForm {
-    /// Fill the rows with values kept from an earlier run. Ignored when the
-    /// recipe's parameters have changed in number since.
-    pub fn restore(&mut self, values: &[String]) {
-        if values.len() == self.values.len() {
-            self.values = values.to_vec();
+    /// Give defaults that name a variable that variable's value, as
+    /// `lookup` finds it, so the hint shows it and the form can pass it on
+    /// when a later row is filled.
+    pub fn resolve_variables(&mut self, lookup: impl Fn(&str) -> Option<String>) {
+        for param in &mut self.params {
+            let Some(name) = param.variable.as_deref() else {
+                continue;
+            };
+            if let Some(value) = lookup(name) {
+                param.default_text = Some(format!("{name} = {}", quote(&value)));
+                param.default = Some(value);
+            }
         }
+    }
+
+    /// The parameters' names, in order.
+    pub fn names(&self) -> Vec<String> {
+        self.params.iter().map(|param| param.name.clone()).collect()
+    }
+
+    /// Fill the rows with values kept from an earlier run: by name when
+    /// the names were kept, else by position, and then only when the
+    /// number of parameters has not changed since.
+    pub fn restore(&mut self, names: Option<&[String]>, values: &[String]) {
+        match names {
+            Some(names) => {
+                for (name, value) in names.iter().zip(values) {
+                    if let Some(row) = self.params.iter().position(|p| &p.name == name) {
+                        self.values[row] = value.clone();
+                    }
+                }
+            }
+            None if values.len() == self.values.len() => self.values = values.to_vec(),
+            None => {}
+        }
+        self.caret_end();
     }
 
     /// One free row for a recipe that declares no parameters, so `a` can
@@ -424,6 +546,8 @@ impl ParamForm {
                 kind: ParamKind::Star,
                 default: None,
                 default_text: None,
+                labelled: false,
+                variable: None,
             }],
             values: vec![String::new()],
             cursor: 0,

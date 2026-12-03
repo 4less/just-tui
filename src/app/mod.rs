@@ -395,8 +395,9 @@ impl App {
             .run_args_key()
             .and_then(|key| self.run_args_for_selected().get(&key))
         {
-            form.restore(values);
+            form.restore(values.0, values.1);
         }
+        self.resolve_param_defaults(&mut form, &target);
         Some(form)
     }
 
@@ -431,6 +432,7 @@ impl App {
             .form
             .as_ref()
             .map_or(String::new(), |f| f.settings.args.clone());
+        self.resolve_param_defaults(&mut params, &namepath);
         params.prefill_line(&line);
         params.cursor = 0;
         params.caret = params.values.first().map_or(0, |v| v.chars().count());
@@ -477,6 +479,7 @@ impl App {
             }
         };
         let values = form.values.clone();
+        let names = form.names();
         self.params = None;
         self.mode = Mode::Normal;
         let global = self.global_home(self.selected_source()).is_some();
@@ -486,7 +489,7 @@ impl App {
             false => &mut self.run_args,
         };
         if let Some(key) = key
-            && let Err(err) = store.remember(&key, &values)
+            && let Err(err) = store.remember(&key, &names, &values)
         {
             self.error(format!("could not save the arguments: {err}"));
         }

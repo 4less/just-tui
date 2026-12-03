@@ -93,7 +93,7 @@ fn enter_asks_for_a_required_argument_and_remembers_it() {
         }],
         SourceCache::default(),
     );
-    assert_eq!(reopened.run_args.get("greet").unwrap(), ["the world", ""]);
+    assert_eq!(reopened.run_args.get("greet").unwrap().1, ["the world", ""]);
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -401,4 +401,50 @@ fn a_recipe_with_many_parameters_scrolls_to_the_row_being_typed() {
     assert!(!screen.contains("P05"), "the first rows scrolled away");
     assert!(screen.contains("below"), "{screen}");
     let _ = std::fs::remove_dir_all(&base);
+}
+
+/// `run A=a B=b`, whose body strips `A=` and `B=` off its values.
+fn labelled_recipe() -> crate::model::Recipe {
+    serde_json::from_str(
+        r#"{"attributes": [], "dependencies": [], "doc": null, "name": "run",
+        "namepath": "run", "priors": 0, "private": false, "quiet": false, "shebang": false,
+        "parameters": [
+          {"default": ["variable", "a"], "export": false, "kind": "singular", "name": "A"},
+          {"default": ["variable", "b"], "export": false, "kind": "singular", "name": "B"}],
+        "body": [["echo ", [["call", "trim_start_match", ["variable", "A"], "A="]],
+                  " ", [["call", "trim_start_match", ["variable", "B"], "B="]]]]}"#,
+    )
+    .unwrap()
+}
+
+#[test]
+fn labelled_values_find_their_row_after_the_parameters_are_reordered() {
+    let mut form = crate::params::ParamForm::from_recipe(&labelled_recipe());
+    assert!(form.params.iter().all(|p| p.labelled));
+
+    // Written when the signature was `run B A`.
+    form.prefill_line("B=two A=one");
+    assert_eq!(form.values, ["one", "two"]);
+    assert_eq!(form.shell_line(), "A=one B=two");
+
+    // Unlabelled ones still go by position.
+    form.prefill_line("x y");
+    assert_eq!(form.values, ["x", "y"]);
+}
+
+#[test]
+fn a_variable_default_shows_its_value_and_fills_a_skipped_row() {
+    let mut form = crate::params::ParamForm::from_recipe(&labelled_recipe());
+    form.resolve_variables(|name| (name == "a").then(|| "data/x".to_owned()));
+    assert_eq!(form.params[0].hint(), "default a = data/x");
+    form.values[1] = "2".into();
+    assert_eq!(form.args().unwrap(), ["A=data/x", "B=2"]);
+}
+
+#[test]
+fn kept_rows_are_restored_by_name() {
+    let mut form = crate::params::ParamForm::from_recipe(&labelled_recipe());
+    let names = ["B".to_owned(), "gone".to_owned(), "A".to_owned()];
+    form.restore(Some(&names), &["two".into(), "x".into(), "one".into()]);
+    assert_eq!(form.values, ["one", "two"]);
 }
