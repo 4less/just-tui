@@ -329,3 +329,76 @@ fn the_caret_moves_and_text_goes_in_where_it_is() {
     assert!(screen.contains("zzzEND"), "the end is shown, not the start");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn ctrl_p_in_the_submit_form_fills_args_one_parameter_at_a_time() {
+    let (mut app, base) = app_in("submit-rows");
+    app.cluster = Some(super::test_cluster());
+    assert!(app.select_namepath("greet"));
+    app.open_submit_single();
+    assert_eq!(app.mode, Mode::Submit);
+    app.form.as_mut().unwrap().settings.args = "bob".into();
+
+    app.handle_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL));
+    assert_eq!(app.mode, Mode::Args);
+    assert_eq!(app.params.as_ref().unwrap().values, ["bob", ""]);
+
+    // The second row, then back into the form.
+    app.handle_key(key(KeyCode::Down));
+    type_text(&mut app, "hello there");
+    let action = app.handle_key(key(KeyCode::Enter));
+    assert!(matches!(action, Action::None), "nothing runs");
+    assert_eq!(app.mode, Mode::Submit);
+    assert_eq!(
+        app.form.as_ref().unwrap().settings.args,
+        "bob 'hello there'"
+    );
+
+    // Esc leaves the args as they were; a required row left empty stays.
+    app.handle_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL));
+    app.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    app.handle_key(key(KeyCode::Enter));
+    assert_eq!(app.mode, Mode::Args, "who is required");
+    app.handle_key(key(KeyCode::Esc));
+    assert_eq!(app.mode, Mode::Submit);
+    assert_eq!(
+        app.form.as_ref().unwrap().settings.args,
+        "bob 'hello there'"
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn a_recipe_with_many_parameters_scrolls_to_the_row_being_typed() {
+    let (mut app, base) = app_in("many");
+    assert!(app.select_namepath("greet"));
+    app.handle_key(key(KeyCode::Char('a')));
+    let form = app.params.as_mut().unwrap();
+    let one = form.params[0].clone();
+    form.params = (0..30)
+        .map(|i| crate::params::Param {
+            name: format!("P{i:02}"),
+            ..one.clone()
+        })
+        .collect();
+    form.values = vec![String::new(); 30];
+    for _ in 0..25 {
+        app.handle_key(key(KeyCode::Down));
+    }
+
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 20)).unwrap();
+    terminal
+        .draw(|frame| crate::ui::draw(frame, &mut app))
+        .unwrap();
+    let screen: String = terminal
+        .backend()
+        .buffer()
+        .content()
+        .iter()
+        .map(|cell| cell.symbol())
+        .collect();
+    assert!(screen.contains("P25"), "the cursor's row is shown");
+    assert!(!screen.contains("P05"), "the first rows scrolled away");
+    assert!(screen.contains("below"), "{screen}");
+    let _ = std::fs::remove_dir_all(&base);
+}

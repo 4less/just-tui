@@ -21,31 +21,60 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     let Some(form) = app.params.as_ref() else {
         return;
     };
-    let target = app.run_target().unwrap_or_default();
+    let into_form = app.params_into_form.then_some(app.form.as_ref()).flatten();
+    let target = match into_form {
+        Some(submit) => submit.namepath.clone(),
+        None => app.run_target().unwrap_or_default(),
+    };
 
     let width = WIDTH.min(area.width.saturating_sub(2));
     let inner = width.saturating_sub(4) as usize;
 
-    let mut lines: Vec<Line> = (0..form.len())
+    // More parameters than fit: show a window of them that keeps the
+    // cursor in it, and say how many are above and below.
+    let tail = 2 + usize::from(form.args().is_err());
+    let room = (area.height as usize).saturating_sub(tail + 4).max(3);
+    let first = match form.len() > room {
+        true => (form.cursor + 1)
+            .saturating_sub(room - 1)
+            .min(form.len() - room),
+        false => 0,
+    };
+    let shown = form.len().min(room);
+    let mut lines: Vec<Line> = (first..first + shown)
         .map(|index| row(form, index, index == form.cursor, inner, None))
         .collect();
-    lines.push(Line::default());
+    let blank = match (first, form.len() - first - shown) {
+        (0, 0) => Line::default(),
+        (above, below) => Line::from(Span::styled(
+            format!("   {above} above · {below} below"),
+            theme::label(),
+        )),
+    };
+    lines.push(blank);
     lines.push(preview(&target, form, inner));
     if let Err(message) = form.args() {
         lines.push(problem(&message));
     }
 
+    let (title, footer) = match (into_form.is_some(), app.params_dry) {
+        (true, _) => (
+            format!(" Arguments of {target} for Slurm "),
+            " ↑↓ field · ←→ caret · ^u clear · ^o pick path · ⏎ into args · esc back ",
+        ),
+        (false, true) => (
+            format!(" Dry run {target} "),
+            " ↑↓ field · ←→ caret · ^u clear · ^o pick path · ⏎ run · esc cancel ",
+        ),
+        (false, false) => (
+            format!(" Run {target} "),
+            " ↑↓ field · ←→ caret · ^u clear · ^o pick path · ⏎ run · esc cancel ",
+        ),
+    };
     let popup = centered(area, width, lines.len() as u16 + 2);
     frame.render_widget(Clear, popup);
     frame.render_widget(
-        Paragraph::new(lines).block(overlay_block(
-            &match app.params_dry {
-                true => format!(" Dry run {target} "),
-                false => format!(" Run {target} "),
-            },
-            " ↑↓ field · ←→ caret · ^u clear · ^o pick path · ⏎ run · esc cancel ",
-            theme::MODULE,
-        )),
+        Paragraph::new(lines).block(overlay_block(&title, footer, theme::MODULE)),
         popup,
     );
 }
@@ -61,19 +90,29 @@ pub fn row(
 ) -> Line<'static> {
     let param = &form.params[index];
     let value = &form.values[index];
+    let name_width = form
+        .params
+        .iter()
+        .map(|p| p.name.chars().count() + p.sigil().chars().count())
+        .max()
+        .unwrap_or(0)
+        .clamp(9, 18);
     let mut spans = vec![
         Span::styled(
             if selected { " ▸ " } else { "   " },
             Style::default().fg(theme::ACCENT),
         ),
         Span::styled(
-            format!("{:<10}", format!("{}{}", param.sigil(), param.name)),
+            format!(
+                "{:<name_width$} ",
+                format!("{}{}", param.sigil(), param.name)
+            ),
             Style::default().fg(theme::VARIABLE),
         ),
     ];
     // The free row has no hints to make room for, so it takes the line.
     let column = match form.free {
-        true => width.saturating_sub(14).max(VALUE),
+        true => width.saturating_sub(name_width + 5).max(VALUE),
         false => VALUE,
     };
     let caret = selected.then_some(form.caret);

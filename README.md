@@ -606,6 +606,7 @@ to whatever else the form holds. Keys before any section count as `[default]`; `
 | `Home` `End` · `Ctrl-a` `Ctrl-e` | start and end of the field |
 | `Del` `Backspace` | delete forwards, delete backwards |
 | `Ctrl-u` | clear the field |
+| `Ctrl-p` | on any field: the recipe's parameters one row each, filled from `args`, each with its own `Ctrl-o` picker — `Enter` writes them back into `args` |
 | `Ctrl-o` | on `each` or `args`: pick a path in the directory explorer, starting on the file the field names — a file becomes `each = @file`, a directory `dir/*`; in `args` it replaces the word under the caret |
 | `F2` | write the current values as **module** defaults |
 | `F3` | write them as **project** defaults |

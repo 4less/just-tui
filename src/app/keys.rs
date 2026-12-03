@@ -273,6 +273,10 @@ impl App {
             self.open_path_picker();
             return Action::None;
         }
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('p') {
+            self.open_params_for_form();
+            return Action::None;
+        }
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             let Some(form) = self.form.as_mut() else {
                 return Action::None;
@@ -482,6 +486,10 @@ impl App {
     }
 
     fn handle_args_key(&mut self, key: KeyEvent) -> Action {
+        if self.params_into_form && matches!(key.code, KeyCode::Enter | KeyCode::Esc) {
+            self.close_params_into_form(key.code == KeyCode::Enter);
+            return Action::None;
+        }
         if key.code == KeyCode::Enter {
             return self.run_params();
         }

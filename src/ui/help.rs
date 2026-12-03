@@ -18,6 +18,7 @@ const KEYS: &[(&str, &str)] = &[
     ("s", "submit to Slurm (sbatch)"),
     ("←→ ^u", "in the form: move the caret, clear a field"),
     ("^o", "in a form: pick a path in the directory explorer"),
+    ("^p", "in the form: one row per parameter for args"),
     (
         "F6 / F7",
         "in the form: recall settings, wait on queued jobs",

@@ -135,6 +135,9 @@ pub struct App {
     pub params: Option<ParamForm>,
     /// The open form was asked for by a dry run.
     pub params_dry: bool,
+    /// The run form was opened from the submit form's `args` (`^p`):
+    /// `Enter` writes the rows back there instead of running.
+    pub params_into_form: bool,
     /// What each recipe's form held when it was last run.
     pub run_args: RunArgs,
     /// The global library's directory. Global recipes keep their state,
@@ -212,6 +215,7 @@ impl App {
             search: String::new(),
             params: None,
             params_dry: false,
+            params_into_form: false,
             run_args,
             global_dir: None,
             global_configs: Configs::default(),
@@ -399,7 +403,64 @@ impl App {
     pub(super) fn open_params(&mut self, form: ParamForm, dry: bool) {
         self.params = Some(form);
         self.params_dry = dry;
+        self.params_into_form = false;
         self.mode = Mode::Args;
+    }
+
+    /// `^p` in the submit form: the recipe's parameters one row each, filled
+    /// from the `args` field, to write back to it with `Enter`.
+    pub(super) fn open_params_for_form(&mut self) {
+        let Some(namepath) = self.form.as_ref().map(|form| form.namepath.clone()) else {
+            return;
+        };
+        let recipe = self
+            .selected()
+            .map(|node| node.root_index)
+            .and_then(|root| self.tree.find_namepath(root, &namepath))
+            .and_then(|id| self.tree.nodes[id].info.as_ref())
+            .map(|info| info.recipe.clone());
+        let Some(recipe) = recipe else {
+            self.error(format!("cannot find {namepath} to read its parameters"));
+            return;
+        };
+        let mut params = match recipe.parameters.is_empty() {
+            true => ParamForm::free_text(),
+            false => ParamForm::from_recipe(&recipe),
+        };
+        let line = self
+            .form
+            .as_ref()
+            .map_or(String::new(), |f| f.settings.args.clone());
+        params.prefill_line(&line);
+        params.cursor = 0;
+        params.caret = params.values.first().map_or(0, |v| v.chars().count());
+        self.params = Some(params);
+        self.params_dry = false;
+        self.params_into_form = true;
+        self.mode = Mode::Args;
+    }
+
+    /// Leave the run form opened by `^p`, writing its rows into `args`
+    /// when `keep` (a required row left empty keeps it open).
+    pub(super) fn close_params_into_form(&mut self, keep: bool) {
+        if keep {
+            let Some(params) = self.params.as_ref() else {
+                return;
+            };
+            if let Err(problem) = params.args() {
+                self.error(problem);
+                return;
+            }
+            let line = params.shell_line();
+            if let Some(form) = self.form.as_mut() {
+                let mut settings = form.settings.clone();
+                settings.args = line;
+                form.adopt(settings);
+            }
+        }
+        self.params = None;
+        self.params_into_form = false;
+        self.mode = Mode::Submit;
     }
 
     /// Run with what the form holds, remembering it for next time. A

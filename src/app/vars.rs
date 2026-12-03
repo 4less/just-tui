@@ -290,7 +290,11 @@ impl App {
         let Some(form) = self.params.as_ref() else {
             return;
         };
-        let base = self.run_dir();
+        // From the submit form, paths are read where the job will run.
+        let base = match (self.params_into_form, self.form.as_ref()) {
+            (true, Some(submit)) => submit.base.clone(),
+            _ => self.run_dir(),
+        };
         let (dir, focus) = form.path_start(&base);
         let row = form.cursor;
         let mut explorer = Explorer::open(

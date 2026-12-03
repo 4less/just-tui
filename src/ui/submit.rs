@@ -211,6 +211,9 @@ fn note(
     {
         return format!("{} matches · ^o pick", plan.count());
     }
+    if field == Field::Args {
+        return "^p one row per parameter · ^o pick a file".to_owned();
+    }
     if SubmitForm::takes_path(field) {
         return format!("{} · ^o pick a file", field.hint());
     }

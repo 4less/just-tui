@@ -330,6 +330,7 @@ the pick lists fill in when the controller answers.</p>
 <tr><td><kbd>Home</kbd> <kbd>End</kbd>, <kbd>Ctrl-a</kbd> <kbd>Ctrl-e</kbd></td><td>either end of the field</td></tr>
 <tr><td><kbd>Backspace</kbd> <kbd>Del</kbd></td><td>delete before the caret, delete under it</td></tr>
 <tr><td><kbd>Ctrl-u</kbd></td><td>clear the field</td></tr>
+<tr><td><kbd>Ctrl-p</kbd></td><td>the recipe's parameters one row each, filled from <code>args</code>, each with its own <kbd>Ctrl-o</kbd> picker — <kbd>Enter</kbd> writes them back</td></tr>
 </table>
 
 <h3>Job names</h3>
@@ -773,6 +774,7 @@ KEYS = f"""
 <tr><td><kbd>Home</kbd> <kbd>End</kbd>, <kbd>Ctrl-a</kbd> <kbd>Ctrl-e</kbd></td><td>either end of the field</td></tr>
 <tr><td><kbd>Backspace</kbd> <kbd>Del</kbd></td><td>delete before the caret, delete under it</td></tr>
 <tr><td><kbd>Ctrl-u</kbd></td><td>clear the field</td></tr>
+<tr><td><kbd>Ctrl-p</kbd></td><td>the recipe's parameters one row each, filled from <code>args</code>, each with its own <kbd>Ctrl-o</kbd> picker — <kbd>Enter</kbd> writes them back</td></tr>
 <tr><td><kbd>Enter</kbd></td><td>submit</td></tr>
 <tr><td><kbd>F2</kbd> <kbd>F3</kbd> <kbd>F4</kbd></td><td>save as module / project / recipe defaults</td></tr>
 <tr><td><kbd>F5</kbd></td><td>open a config in <code>$EDITOR</code></td></tr>

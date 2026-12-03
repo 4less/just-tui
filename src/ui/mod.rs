@@ -70,7 +70,8 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     let over_submit = app
         .picker
         .as_ref()
-        .is_some_and(|pick| pick.from == Mode::Submit);
+        .is_some_and(|pick| pick.from == Mode::Submit)
+        || (app.mode == Mode::Args && app.params_into_form);
     if matches!(
         app.mode,
         Mode::Submit | Mode::ConfigPick | Mode::AfterPick | Mode::Presets
